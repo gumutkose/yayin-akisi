@@ -1,0 +1,50 @@
+name: Yayın akışını güncelle
+
+on:
+  schedule:
+    - cron: "10 3,9,15,21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  guncelle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+
+      - name: Node.js kur
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Yayın akışı aracını indir
+        run: |
+          git clone --depth 1 -b master https://github.com/iptv-org/epg.git "$RUNNER_TEMP/epg"
+          cd "$RUNNER_TEMP/epg"
+          npm ci
+
+      - name: Kaynaklardan akışı çek
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/epg"
+          for site in turksatkablo.com.tr tvplus.com.tr; do
+            npm run grab --- --sites=$site --lang=tr --days=3 --output="$RUNNER_TEMP/out/$site.xml" || echo "$site alınamadı, atlanıyor"
+          done
+
+      - name: Birleştir
+        run: python3 merge.py "$RUNNER_TEMP/out/turksatkablo.com.tr.xml" "$RUNNER_TEMP/out/tvplus.com.tr.xml" > "$RUNNER_TEMP/guide.xml"
+
+      - name: Yayınla
+        run: |
+          git config user.name "akista-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git checkout --orphan veri
+          git rm -rf --quiet .
+          cp "$RUNNER_TEMP/guide.xml" guide.xml
+          git add guide.xml
+          git commit -m "Yayın akışı güncellendi"
+          git push --force origin veri
